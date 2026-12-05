@@ -74,6 +74,7 @@ cargo build --release
 
 `--install` asks for administrator approval once, then:
 
+- copies `spanner.exe` to `C:\Program Files\spanner`, where only administrators can change it,
 - registers the background recorder to start at logon,
 - adds spanner to **Settings › Apps › Installed apps**,
 - puts a **spanner** shortcut on your Desktop.

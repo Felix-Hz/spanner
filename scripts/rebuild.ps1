@@ -3,7 +3,7 @@
   Rebuilds the release binary while spanner is installed.
 
 .DESCRIPTION
-  The recorder and any open window keep target\release\spanner.exe locked, and the recorder's task restarts
+  The recorder and any open window keep %ProgramFiles%\spanner\spanner.exe locked, and the recorder's task restarts
   it a minute after it is stopped. So this builds into target\stage with nothing stopped, then stops both,
   swaps the exe in and starts the recorder again, which takes seconds. Asks for administrator approval once,
   for the swap (the recorder runs elevated).
@@ -14,7 +14,7 @@ param([switch]$Open, [switch]$Elevated, [string]$Log)
 
 $repo = Split-Path $PSScriptRoot -Parent
 $staged = Join-Path $repo "target\stage\release\spanner.exe"
-$installed = Join-Path $repo "target\release\spanner.exe"
+$installed = Join-Path $env:ProgramFiles "spanner\spanner.exe"
 
 if (-not $Elevated) {
   Push-Location $repo
@@ -23,6 +23,7 @@ if (-not $Elevated) {
   Pop-Location
   "build exit code: $code"
   if ($code -ne 0) { exit $code }
+  if (-not (Test-Path $installed)) { "not installed, run $staged --install first"; exit 1 }
 
   $log = Join-Path ([IO.Path]::GetTempPath()) "spanner-rebuild.log"
   Remove-Item $log -ErrorAction SilentlyContinue

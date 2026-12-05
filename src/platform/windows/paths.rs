@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 
 use windows::Win32::System::Com::CoTaskMemFree;
-use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERID_ProgramData, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+use windows::Win32::UI::Shell::{
+    FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERID_ProgramData, FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
+};
 use windows::core::GUID;
 
 use crate::error::{Error, Result};
@@ -15,6 +17,11 @@ fn known(id: &GUID) -> Result<PathBuf> {
         CoTaskMemFree(Some(p.0 as *const _));
         Ok(PathBuf::from(s.map_err(|e| Error(e.to_string()))?))
     }
+}
+
+/// `%ProgramFiles%\spanner`, admin-writable only since the recorder task runs elevated.
+pub fn install_dir() -> Result<PathBuf> {
+    Ok(known(&FOLDERID_ProgramFiles)?.join(APP_DIR))
 }
 
 /// `%ProgramData%\spanner`

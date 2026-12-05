@@ -52,7 +52,7 @@ impl Paths for System {
 impl Integration for System {
     fn install() -> Result<()> {
         let _com = Com::init(COINIT_APARTMENTTHREADED);
-        let exe = env::current_exe()?;
+        let exe = place_exe(&env::current_exe()?)?;
         fs::create_dir_all(Self::history_dir()?)?;
         let cfg = Self::config_file()?;
         if !cfg.exists() {
@@ -75,6 +75,12 @@ impl Integration for System {
         let rc = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(UNINSTALL_KEY)) };
         if rc.0 != 0 && rc != ERROR_FILE_NOT_FOUND {
             problems.push(format!("Installed apps entry not removed (error {}).", rc.0));
+        }
+        let dir = paths::install_dir()?;
+        if env::current_exe().is_ok_and(|e| e.starts_with(&dir)) {
+            remove_after_exit(&dir);
+        } else if let Err(e) = remove_with_retry(&dir) {
+            problems.push(format!("{}: {e}", dir.display()));
         }
         for path in [paths::shortcut()?, paths::data_dir()?] {
             if let Err(e) = remove_with_retry(&path) {
@@ -144,10 +150,9 @@ impl Integration for System {
     }
 
     fn schedule_profile_cleanup() {
-        let Ok(dir) = paths::user_dir() else { return };
-        // Detached shell waits ~2 s for this process to exit and release the profile.
-        let cmd = format!("ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"", dir.display());
-        let _ = Command::new("cmd.exe").args(["/d", "/c", &cmd]).creation_flags(CREATE_NO_WINDOW.0).spawn();
+        if let Ok(dir) = paths::user_dir() {
+            remove_after_exit(&dir);
+        }
     }
 
     fn single_instance(name: &str) -> Option<InstanceGuard> {
@@ -215,6 +220,31 @@ impl Integration for System {
     fn activate_existing_window(title: &str) -> bool {
         super::window::activate(title)
     }
+}
+
+/// Detached shell removes `dir` once this process has exited.
+fn remove_after_exit(dir: &Path) {
+    let cmd = format!("ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"", dir.display());
+    let _ = Command::new("cmd.exe").args(["/d", "/c", &cmd]).creation_flags(CREATE_NO_WINDOW.0).spawn();
+}
+
+fn place_exe(src: &Path) -> Result<PathBuf> {
+    let dir = paths::install_dir()?;
+    let dest = dir.join("spanner.exe");
+    if dest.exists() && fs::canonicalize(src)? == fs::canonicalize(&dest)? {
+        return Ok(dest);
+    }
+    fs::create_dir_all(&dir)?;
+    // A locked exe can be renamed but not overwritten.
+    let _ = System::stop_recorder();
+    let _ = schtasks(&["/End", "/TN", TASK_NAME]);
+    let old = dir.join("spanner.exe.old");
+    let _ = fs::remove_file(&old);
+    if dest.exists() {
+        fs::rename(&dest, &old)?;
+    }
+    fs::copy(src, &dest)?;
+    Ok(dest)
 }
 
 fn schtasks(args: &[&str]) -> Result<String> {
@@ -355,5 +385,12 @@ mod tests {
         let xml = super::task_xml(std::path::Path::new(r"C:\a&b\spanner.exe"), "PC\\me");
         assert!(xml.contains(r"C:\a&amp;b\spanner.exe"));
         assert!(xml.contains("<RunLevel>HighestAvailable</RunLevel>"));
+    }
+
+    #[test]
+    fn install_dir_is_under_program_files() {
+        let dir = super::paths::install_dir().unwrap();
+        let pf = std::env::var("ProgramFiles").unwrap();
+        assert_eq!(dir, std::path::Path::new(&pf).join("spanner"));
     }
 }
